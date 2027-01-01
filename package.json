@@ -1,0 +1,11 @@
+{
+  "name": "picklestack-openplay",
+  "version": "2.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "@netlify/functions": "^3.0.0",
+    "openai": "^4.85.0"
+  }
+}

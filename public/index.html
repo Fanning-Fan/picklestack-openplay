@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="description" content="PickleStack — Continuous Auto-Flow Open Play Queue & Reclub Importer PWA" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>PickleStack — Open Play Queue</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img src="./icon.svg" alt="PickleStack logo" class="brand-icon" />
+        <div>
+          <div class="brand-title">
+            PickleStack <span class="badge-volt">Open Play</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="status-pills">
+          <span class="pill" title="Checked-in players vs Total imported">Here: <strong id="statHereCount">0</strong></span>
+          <span class="pill">Queued: <strong id="statQueuedCount">0</strong></span>
+          <span class="pill">Games: <strong id="statGamesCount">0</strong></span>
+        </div>
+        <button class="btn btn-volt btn-sm" id="installPwaBtn" style="display:none;">⬇ Install</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: PLAY & STACK (MAIN OPEN PLAY SCREEN) -->
+    <section id="tab-play" class="tab-panel active">
+      <!-- Session Setup & Continuous Auto-Flow Bar -->
+      <div class="setup-bar">
+        <div class="setup-bar-top">
+          <div class="control-group">
+            <label class="control-label" for="courtCountSelect">Courts:</label>
+            <select id="courtCountSelect" class="select">
+              <option value="1">1 Court</option>
+              <option value="2">2 Courts</option>
+              <option value="3">3 Courts</option>
+              <option value="4">4 Courts</option>
+            </select>
+
+            <label class="control-label" for="rotationModeSelect" style="margin-left:4px;">Mode:</label>
+            <select id="rotationModeSelect" class="select">
+              <option value="social_mixer">🔄 Social Mixer (4-Off • Fresh Partners)</option>
+              <option value="winners_split">🏆 Winners Stay &amp; Split (Max 2 Streak)</option>
+              <option value="winners_ladder">⚔️ Winners vs. Challengers Queue (4-Off)</option>
+              <option value="skill_balanced">⚖️ Balanced Teams (Even Win-Rate Pods)</option>
+              <option value="up_down_river">👑 Up &amp; Down River (Court 1 = Champ)</option>
+            </select>
+          </div>
+
+          <div class="control-group">
+            <button type="button" class="btn btn-sm btn-autoflow-on" id="toggleAutoFlowBtn" title="Automatically refills stacks whenever players check in or finish a game">
+              🔄 Auto-Stack: ON
+            </button>
+            <button type="button" class="btn btn-blue btn-sm" id="manualRestackBtn" style="display:none;">
+              ⚡ Fill Stacks
+            </button>
+            <button type="button" class="btn btn-danger btn-sm" id="newSessionBtn">↺ Reset</button>
+          </div>
+        </div>
+
+        <div class="mode-explainer">
+          <span id="modeDescriptionText">
+            🔄 <strong>Social Mixer:</strong> All 4 rotate off. Continuously pairs waiting players with fresh partners &amp; equal court time.
+          </span>
+          <button type="button" class="btn btn-sm" id="reshuffleQueueBtn" style="min-height:28px; padding:3px 9px; font-size:0.76rem;">
+            🎲 Reshuffle Queue
+          </button>
+        </div>
+      </div>
+
+      <!-- STEP 1: ROSTER, RECLUB IMPORT & CHECK-IN -->
+      <div class="bench-box">
+        <div class="section-header" style="margin-bottom:2px;">
+          <div>
+            <div class="section-title">1. Players &amp; Arrival Check-In</div>
+            <div class="section-sub">
+              Import your Reclub list or add walk-ins. With <strong>Auto-Stack: ON</strong>, anyone you check in flows straight into the next stack automatically!
+            </div>
+          </div>
+          <button type="button" class="btn btn-reclub btn-sm" id="openReclubImportBtn">📥 Import from Reclub</button>
+        </div>
+
+        <!-- Quick Walk-In Add -->
+        <form id="fastCheckInForm" class="checkin-form">
+          <input
+            id="fastCheckInInput"
+            class="input"
+            placeholder="Walk-in player(s): type name or comma-separated names..."
+            autocomplete="off"
+          />
+          <button type="submit" class="btn btn-volt">+ Walk-In (Check In)</button>
+        </form>
+
+        <!-- Expected / Not Arrived Yet Tray (Auto-hidden when empty) -->
+        <div class="expected-tray" id="expectedTray" style="display:none;">
+          <div class="expected-header">
+            <div class="expected-title">
+              ⏳ Expected / Not Here Yet (<span id="expectedCountSpan">0</span>) — Tap name as they arrive:
+            </div>
+            <button type="button" class="btn btn-sm" id="checkInAllBtn" style="min-height:30px; padding:4px 10px;">
+              ✓ Check In Everyone
+            </button>
+          </div>
+          <div class="chip-list" id="expectedChipList"></div>
+        </div>
+
+        <!-- Checked-In Bench (Usually empty when Auto-Stack is ON since present players flow straight into Stacks!) -->
+        <div class="ready-bench-section" id="readyBenchSection">
+          <div class="ready-bench-label">
+            <span id="benchHint">🏓 Checked-In Bench</span>
+            <div class="control-group" id="selectedBenchActions" style="display:none;">
+              <button type="button" class="btn btn-volt btn-sm" id="quickStackSelectedBtn">⚡ Put in Next Open Slot</button>
+              <button type="button" class="btn btn-sm" id="restSelectedBenchBtn">☕ Rest Break</button>
+              <button type="button" class="btn btn-sm" id="markNotHereSelectedBtn">⏳ Not Here</button>
+              <button type="button" class="btn btn-danger btn-sm" id="deleteSelectedBenchBtn">🗑️ Remove</button>
+              <button type="button" class="btn btn-sm" id="cancelSelectBtn">Cancel</button>
+            </div>
+          </div>
+          <div class="chip-list" id="benchChipList"></div>
+        </div>
+      </div>
+
+      <!-- STEP 2: LIVE COURTS (Placed right above/with Stacks so placing Next Stack onto a free court is 1 tap!) -->
+      <div class="section-header">
+        <div>
+          <div class="section-title">2. Live Courts</div>
+          <div class="section-sub">When a court is free, tap <strong>▶ Place Stack #1</strong> right on that court to start the next match in 1 tap.</div>
+        </div>
+      </div>
+      <div class="courts-grid" id="courtsGrid"></div>
+
+      <!-- STEP 3: CONTINUOUS PADDLE STACK QUEUE -->
+      <div class="section-header">
+        <div>
+          <div class="section-title">3. Upcoming Paddle Stacks</div>
+          <div class="section-sub">
+            Auto-filled for equal games &amp; fresh partners. Tap any stacked player to <strong>swap spots</strong> or send on a <strong>☕ Rest Break</strong>.
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm" id="addPodBtn" style="display:none;">+ Add Stack</button>
+      </div>
+
+      <!-- Swap / Action Bar when a stacked player is tapped -->
+      <div class="swap-banner" id="slotActionBanner" style="display:none;">
+        <div id="slotActionText">Selected player — tap another player to swap positions:</div>
+        <div class="control-group">
+          <button type="button" class="btn btn-sm" id="slotRestBtn">☕ Take Rest Break</button>
+          <button type="button" class="btn btn-sm" id="slotNotHereBtn">⏳ Not Here</button>
+          <button type="button" class="btn btn-sm" id="slotUnstackBtn" style="display:none;">Move to Bench</button>
+          <button type="button" class="btn btn-danger btn-sm" id="slotDeletePlayerBtn">🗑️ Remove Player</button>
+          <button type="button" class="btn btn-sm" id="slotCancelBtn">Cancel</button>
+        </div>
+      </div>
+
+      <div class="stacks-grid" id="stacksGrid" style="margin-bottom:18px;"></div>
+    </section>
+
+    <!-- TAB 2: STANDINGS & ATTENDANCE -->
+    <section id="tab-standings" class="tab-panel">
+      <div class="card">
+        <div class="section-header">
+          <div>
+            <div class="section-title">🏆 Standings &amp; Attendance</div>
+            <div class="section-sub">Tap a player's status button anytime to toggle Checked In (🟢), Resting (☕), or Not Here (⏳).</div>
+          </div>
+          <div class="control-group">
+            <button type="button" class="btn btn-reclub btn-sm" id="openReclubFromStandingsBtn">📥 Import Reclub</button>
+            <button type="button" class="btn btn-volt btn-sm" id="copyRecapBtn">📋 Copy Results</button>
+            <button type="button" class="btn btn-danger btn-sm" id="clearAllDataBtn">Clear All</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Player</th>
+                <th>W - L</th>
+                <th>Win %</th>
+                <th>Games</th>
+                <th>Attendance Status</th>
+              </tr>
+            </thead>
+            <tbody id="leaderboardBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title" style="margin-bottom:10px;">📜 Recent Games</div>
+        <div id="matchHistoryList" style="display:flex; flex-direction:column; gap:8px;"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: GUIDE & COURT TOOLS -->
+    <section id="tab-guide" class="tab-panel">
+      <!-- Quick Court Tools -->
+      <div class="card">
+        <div class="section-title" style="margin-bottom:10px;">🧰 Quick Court Tools</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:12px;">
+          <div style="background:var(--bg-elevated); padding:14px; border-radius:12px; border:1px solid var(--border);">
+            <div class="control-label">⏱️ Timed Open Play Round (12 min)</div>
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-top:8px; gap:10px;">
+              <div style="font-size:1.85rem; font-weight:900; color:var(--volt); font-variant-numeric:tabular-nums;" id="roundTimerDisplay">12:00</div>
+              <div class="control-group">
+                <button type="button" class="btn btn-volt btn-sm" id="roundTimerStartBtn">Start</button>
+                <button type="button" class="btn btn-sm" id="roundTimerResetBtn">Reset</button>
+                <button type="button" class="btn btn-sm" id="roundTimerHornBtn">📯 Horn</button>
+              </div>
+            </div>
+          </div>
+
+          <div style="background:var(--bg-elevated); padding:14px; border-radius:12px; border:1px solid var(--border);">
+            <div class="control-label">🎲 "1 or 2" First-Serve Picker</div>
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-top:8px; gap:10px;">
+              <div style="font-size:0.95rem; font-weight:700; color:#ffffff;" id="serveTossResult">Tap Pick to choose 1st server</div>
+              <button type="button" class="btn btn-blue btn-sm" id="serveTossBtn">Pick 1 or 2</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Complete App Guide -->
+      <div class="section-header">
+        <div>
+          <div class="section-title">📘 How PickleStack Works (Menu &amp; Stacking Modes)</div>
+          <div class="section-sub">Everything explained simply — print or save this page as a PDF anytime.</div>
+        </div>
+        <button type="button" class="btn btn-sm" onclick="window.print()">🖨️ Save Guide as PDF</button>
+      </div>
+
+      <div class="guide-grid">
+        <article class="card guide-card">
+          <h3>1. Continuous Auto-Stack (Zero Effort)</h3>
+          <ul>
+            <li><strong>🔄 Auto-Stack: ON (Default):</strong> You never need to press an "Auto-Stack" button repeatedly. As soon as players check in or finish a game, they automatically flow into upcoming 4-player stacks!</li>
+            <li><strong>Late Arrivals Flow Smoothly:</strong> When a late player arrives and you tap <strong>✓ Check In</strong>, they get floor-matched to the group's current game count so they jump into the next forming stack without hogging 4 games in a row.</li>
+            <li><strong>1-Tap Free Court Placement:</strong> When a game ends, tap <strong>Save &amp; Free Court</strong> (to pick which open court gets Stack #1 in 1 tap) or <strong>Save &amp; Start Next</strong> (to start the next stack on that court immediately).</li>
+          </ul>
+        </article>
+
+        <article class="card guide-card">
+          <h3>2. All 5 Stacking Modes Explained</h3>
+          <ul>
+            <li><strong>🔄 Social Mixer (4-Off):</strong> Best all-around Open Play mode. All 4 rotate off; prioritizes equal court time and avoids repeating the same partners.</li>
+            <li><strong>🏆 Winners Stay &amp; Split (Max 2 Streak):</strong> Winners stay on court and split onto opposite sides with 2 incoming players—capped at <strong>2 consecutive games</strong> so everyone still gets court time!</li>
+            <li><strong>⚔️ Winners vs. Challengers Queue:</strong> All 4 rotate off, but recent Winners get grouped into competitive pods against other Winners, and Challengers with Challengers.</li>
+            <li><strong>⚖️ Balanced Teams:</strong> Pairs <code>#1 + #4</code> vs <code>#2 + #3</code> inside each stack by session win rate so matches stay close.</li>
+            <li><strong>👑 Up &amp; Down River:</strong> For 2+ courts—Winners flow toward Court 1 (Champ Court) and split partners; Challengers flow toward lower courts.</li>
+          </ul>
+        </article>
+
+        <article class="card guide-card">
+          <h3>3. Reclub Import &amp; Arrival Check-In</h3>
+          <ol>
+            <li>Tap <strong>📥 Import from Reclub</strong> and upload 1+ screenshots of your Reclub <em>Confirmed</em> list (or paste a roll-call).</li>
+            <li>Import as <strong>⏳ Add as Expected</strong>.</li>
+            <li>As friends physically arrive at the court, tap their yellow <strong>✓ Check In</strong> chip—they immediately flow into the live rotation!</li>
+          </ol>
+        </article>
+
+        <article class="card guide-card">
+          <h3>4. Swapping Players &amp; Water Breaks</h3>
+          <ul>
+            <li><strong>Tap-to-Swap:</strong> Want to adjust a matchup? Tap any player inside a Stack, then tap another player to swap their spots!</li>
+            <li><strong>☕ Rest Breaks:</strong> Tap a player in a Stack (or in <em>Standings</em>) and tap <strong>☕ Take Rest Break</strong>. Auto-Stack immediately fills their spot with the next waiting player until they return!</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <!-- Bottom Navigation (3 Clean Tabs) -->
+  <nav class="bottom-nav" aria-label="Primary navigation">
+    <button type="button" class="nav-btn active" data-tab="tab-play">
+      <span class="nav-ico">🏓</span>
+      <span>Play &amp; Stack</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="tab-standings">
+      <span class="nav-ico">🏆</span>
+      <span>Standings</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="tab-guide">
+      <span class="nav-ico">📘</span>
+      <span>Guide &amp; Tools</span>
+    </button>
+  </nav>
+
+  <!-- Modal: Import from Reclub -->
+  <div class="modal-backdrop" id="reclubImportModal">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h3>📥 Import Players from Reclub</h3>
+        <button type="button" class="btn btn-sm" id="closeReclubModalTopBtn" style="min-height:30px; padding:4px 9px;">✕</button>
+      </div>
+      <p class="section-sub">Extract your Confirmed list without typing names one by one.</p>
+
+      <div class="import-tabs">
+        <button type="button" class="import-tab-btn active" data-import-mode="screenshot">📷 Screenshot</button>
+        <button type="button" class="import-tab-btn" data-import-mode="paste">📋 Paste List</button>
+        <button type="button" class="import-tab-btn" data-import-mode="link">🔗 Reclub Link</button>
+      </div>
+
+      <!-- Mode 1: Screenshot Upload / Paste -->
+      <div class="import-mode-pane active" id="import-pane-screenshot">
+        <input type="file" id="reclubScreenshotInput" accept="image/*" multiple style="display:none;" />
+        <div class="upload-dropzone" id="screenshotDropzone">
+          <div style="font-size:1.8rem; margin-bottom:4px;">📱📷</div>
+          <div style="font-weight:700; font-size:0.95rem; margin-bottom:4px;">
+            Tap to Select Reclub Screenshot(s)
+          </div>
+          <div class="section-sub" style="font-size:0.8rem;">
+            Select 1 or multiple screenshots of your Reclub <strong>Confirmed</strong> participants screen (or press <strong>Ctrl+V</strong> on PC).
+          </div>
+        </div>
+      </div>
+
+      <!-- Mode 2: Smart Paste Text List -->
+      <div class="import-mode-pane" id="import-pane-paste">
+        <textarea
+          id="reclubPasteTextarea"
+          class="textarea"
+          placeholder="Paste copied Reclub / Messenger player list here, e.g.:&#10;Confirmed (8):&#10;1. Uziah (Paid)&#10;2. Marco - DUPR 2.8&#10;3. Bea ✅&#10;4. Ken"
+        ></textarea>
+        <button type="button" class="btn btn-blue btn-sm" id="extractTextBtn" style="margin-top:8px; width:100%;">
+          ✨ Extract Player Names
+        </button>
+      </div>
+
+      <!-- Mode 3: Public Reclub Link -->
+      <div class="import-mode-pane" id="import-pane-link">
+        <input
+          id="reclubUrlInput"
+          class="input"
+          style="width:100%;"
+          placeholder="https://reclub.co/m/..."
+        />
+        <div class="section-sub" style="font-size:0.78rem; margin-top:6px;">
+          Note: If your club meet is private/app-only, Reclub hides names on web links — use <strong>📷 Screenshot</strong> instead!
+        </div>
+        <button type="button" class="btn btn-blue btn-sm" id="fetchReclubUrlBtn" style="margin-top:8px; width:100%;">
+          🔍 Fetch Meet Roster
+        </button>
+      </div>
+
+      <label style="display:flex; align-items:center; gap:8px; margin-top:10px; font-size:0.82rem; color:var(--text-soft); cursor:pointer;">
+        <input type="checkbox" id="includeWaitlistCheck" style="width:16px; height:16px;" />
+        <span>Also include Waitlist players (if shown)</span>
+      </label>
+
+      <div id="importStatusMsg" class="section-sub" style="margin-top:10px; color:var(--volt); font-weight:600; display:none;"></div>
+
+      <!-- Extracted Names Preview & Check-In Choice -->
+      <div class="preview-box" id="importPreviewBox" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
+          <strong style="font-size:0.88rem;">Detected Players (<span id="previewSelectedCount">0</span>)</strong>
+          <span class="section-sub" style="font-size:0.75rem;">Tap a name to exclude/include</span>
+        </div>
+        <div class="chip-list" id="importPreviewChips" style="margin-bottom:10px;"></div>
+
+        <div style="display:flex; gap:6px;">
+          <input id="manualAddPreviewInput" class="input btn-sm" style="flex:1; min-height:34px;" placeholder="Add missed name..." />
+          <button type="button" class="btn btn-sm" id="manualAddPreviewBtn" style="min-height:34px;">+ Add</button>
+        </div>
+
+        <div class="arrival-choice-grid">
+          <button type="button" class="arrival-choice chosen" id="choiceExpectedBtn">
+            <div style="font-weight:800; color:var(--amber); margin-bottom:2px;">⏳ Add as Expected</div>
+            <div style="font-size:0.74rem; color:var(--text-soft);">Recommended — tap to check in as they arrive</div>
+          </button>
+          <button type="button" class="arrival-choice" id="choicePresentBtn">
+            <div style="font-weight:800; color:var(--volt); margin-bottom:2px;">🟢 Check All In Now</div>
+            <div style="font-size:0.74rem; color:var(--text-soft);">Everyone is already at the court ready to play</div>
+          </button>
+        </div>
+
+        <button type="button" class="btn btn-volt" id="confirmImportPlayersBtn" style="width:100%; margin-top:12px;">
+          Import Players
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Finish Court Match -->
+  <div class="modal-backdrop" id="finishMatchModal">
+    <div class="modal">
+      <h3 id="finishModalTitle">🏁 Who Won?</h3>
+      <p class="section-sub">Tap the winning team — returning players will auto-stack into upcoming games automatically.</p>
+
+      <div class="winner-pick-grid">
+        <button type="button" class="winner-btn chosen" id="pickWinnerABtn">
+          <div style="font-size:0.74rem; opacity:0.8; margin-bottom:4px;">TEAM A</div>
+          <div id="finishTeamALabel">Team A</div>
+        </button>
+        <button type="button" class="winner-btn" id="pickWinnerBBtn">
+          <div style="font-size:0.74rem; opacity:0.8; margin-bottom:4px;">TEAM B</div>
+          <div id="finishTeamBLabel">Team B</div>
+        </button>
+      </div>
+
+      <div style="background:var(--bg-elevated); padding:10px 12px; border-radius:10px; margin-bottom:14px;">
+        <div class="section-sub" style="margin-bottom:6px; font-size:0.78rem;">Optional final score (leave blank if you just tracked winner):</div>
+        <div style="display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:8px;">
+          <input type="number" min="0" max="30" id="finishScoreA" class="input" placeholder="Team A" style="text-align:center;" />
+          <span style="color:var(--text-muted); font-weight:700;">-</span>
+          <input type="number" min="0" max="30" id="finishScoreB" class="input" placeholder="Team B" style="text-align:center;" />
+        </div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button type="button" class="btn btn-blue" id="saveAndFreeCourtBtn">
+            Save &amp; Free Court
+          </button>
+          <button type="button" class="btn btn-volt" id="confirmFinishMatchBtn">
+            ▶ Save &amp; Start Next
+          </button>
+        </div>
+        <button type="button" class="btn btn-sm" id="cancelFinishModalBtn" style="width:100%;">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Reset & Remove All Players -->
+  <div class="modal-backdrop" id="resetConfirmModal">
+    <div class="modal">
+      <h3>↺ Reset Session</h3>
+      <p class="section-sub" style="margin-bottom:14px;">
+        Remove everyone you placed and start completely empty, or keep your players and only reset scores?
+      </p>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <button type="button" class="btn btn-danger" id="confirmWipeAllPlayersBtn" style="font-weight:800;">
+          🗑️ Reset &amp; Remove All Players
+        </button>
+        <button type="button" class="btn" id="confirmResetScoresOnlyBtn">
+          ↺ Keep Players (Reset Courts &amp; Scores Only)
+        </button>
+        <button type="button" class="btn btn-sm" id="cancelResetModalBtn">
+          Cancel
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toastMsg"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
